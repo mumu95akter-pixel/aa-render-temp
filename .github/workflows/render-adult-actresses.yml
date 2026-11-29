@@ -20,7 +20,7 @@ permissions:
 
 env:
   NODE_OPTIONS: --max-old-space-size=6144
-  POST: -vf noise=alls=5:allf=t,vignette=PI/6 -c:v libx264 -preset medium -crf 21 -maxrate 7M -bufsize 14M -pix_fmt yuv420p -r 30 -movflags +faststart
+  POST: -vf noise=alls=5:allf=t,vignette=PI/6,scale=out_range=tv,format=yuv420p -color_range tv -c:v libx264 -preset medium -crf 21 -maxrate 7M -bufsize 14M -pix_fmt yuv420p -r 30 -movflags +faststart
 
 jobs:
   render:
