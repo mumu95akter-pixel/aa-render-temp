@@ -1,0 +1,28 @@
+{
+  "name": "youtube-pipeline",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo no tests",
+    "studio": "remotion studio src/index.js",
+    "render": "remotion render src/index.js VideoComposition out/video.mp4 --props=out/scenes.json --crf=18"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@lottiefiles/lottie-player": "^2.0.12",
+    "@remotion/cli": "^4.0.532",
+    "@remotion/google-fonts": "^4.0.532",
+    "@remotion/lottie": "^4.0.532",
+    "animejs": "^4.5.0",
+    "gsap": "^3.15.0",
+    "lottie-web": "^5.13.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "remotion": "^4.0.532",
+    "three": "^0.170.0"
+  }
+}
