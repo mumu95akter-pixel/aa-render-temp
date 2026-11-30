@@ -4,7 +4,7 @@ Music keeps its volume curves inside Remotion. Writes public/audio/stems_aa/{vo,
 Usage (runner): python3 jdn/stems.py"""
 import json, os, subprocess, tempfile
 FPS = 30
-p = json.load(open("renders/adult-actresses.json", encoding="utf-8")); T = p["totalF"] / FPS
+p = json.load(open(os.environ.get("PROPS", "renders/adult-actresses.json"), encoding="utf-8")); T = p["totalF"] / FPS
 os.makedirs("public/audio/stems_aa", exist_ok=True)
 def mix(name, items, build):
     inputs, chains = [], []

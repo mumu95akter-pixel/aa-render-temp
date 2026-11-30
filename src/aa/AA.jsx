@@ -329,8 +329,9 @@ export const AdultActresses = ({ slots = [], overlays = [], voice = [], music = 
     <Progress progress={progress} totalF={totalF} />
     {voice.map((v, i) => (<Sequence key={'v' + i} from={v.startF} durationInFrames={v.durF} name={`VO ${v.file}`}><Audio src={staticFile(v.file)} startFrom={v.fromF} volume={1} /></Sequence>))}
     {music.map((m, i) => (<Sequence key={'m' + i} from={m.startF} durationInFrames={m.durF} name={`music ${m.name}`}>
-      <Audio src={staticFile(m.file)} loop volume={(f) => { const fin = Math.min(1, f / Math.max(1, m.fadeInF)); const fout = Math.min(1, (m.durF - f) / Math.max(1, m.fadeOutF));
-        return Math.min(1, keyVol(m.keys, (m.startF + f) / 30)) * Math.max(0, Math.min(fin, fout)); }} /></Sequence>))}
+      <Audio src={staticFile(m.file)} loop startFrom={m.fromF || 0} volume={(f) => { let fin = Math.max(0, Math.min(1, f / Math.max(1, m.fadeInF))); let fout = Math.max(0, Math.min(1, (m.durF - f) / Math.max(1, m.fadeOutF)));
+        if (m.xfIn) fin = Math.sin(fin * Math.PI / 2); if (m.xfOut) fout = Math.sin(fout * Math.PI / 2);   // equal-power loop splice
+        return Math.min(1, keyVol(m.keys, (m.startF + f) / 30)) * Math.min(fin, fout); }} /></Sequence>))}
     {sfx.map((x, i) => (<Sequence key={'x' + i} from={x.startF} durationInFrames={Math.max(1, x.durF)} name={`sfx ${x.name}`}>
       <Audio src={staticFile(x.file)} loop={!!x.loop} playbackRate={x.rate || 1} volume={(f) => (x.fadeF ? x.vol * Math.max(0, Math.min(1, f / x.fadeF, (x.durF - f) / x.fadeF)) : x.vol)} /></Sequence>))}
   </AbsoluteFill>
