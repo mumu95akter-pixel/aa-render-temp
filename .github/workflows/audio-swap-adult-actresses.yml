@@ -1,9 +1,9 @@
-name: Audio swap Adult Actresses (music only)
+name: Audio swap Adult Actresses (music only, FFmpeg)
 
-# Content ID claimed two music tracks. This job keeps the finished picture BIT FOR BIT and only replaces the audio:
-#   old MP4 (release adult-actresses-v1)  +  new audio rendered by Remotion (same composition, same props except "music")
-#   -> ONE ffmpeg pass (-c:v copy) -> ONE MP4 on release adult-actresses-v2. No matrix, no parts, no needs-chain.
-# Voice and SFX come from the v1 props unchanged (renders/adult-actresses-v2-audio-src.json = v1 props with only "music" replaced).
+# Content ID: keep the finished picture BIT FOR BIT and replace only the audio.
+#   v1 MP4 (release adult-actresses-v1) + new audio built by FFmpeg from out/audio_timeline.json (no Remotion)
+#   -> ONE ffmpeg pass (-c:v copy) -> ONE MP4 on release adult-actresses-v3. One job, no matrix, no parts, no concat.
+# out/audio_timeline.json is committed (scripts/export_audio_timeline.mjs from renders/adult-actresses-v3-audio-src.json).
 on:
   workflow_dispatch:
 
@@ -11,59 +11,58 @@ permissions:
   contents: write
 
 env:
-  NODE_OPTIONS: --max-old-space-size=6144
-  SRC: renders/adult-actresses-v2-audio-src.json
+  TAG: adult-actresses-v3
+  OUT: out/adult-actresses-then-vs-now-v3.mp4
 
 jobs:
   swap:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm }
-      - name: Install ffmpeg + node modules
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg && npm ci
+      - name: Install ffmpeg
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
       - name: a. Download the finished MP4 (v1)
+        timeout-minutes: 15
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir -p in out
           gh release download adult-actresses-v1 -p adult-actresses-then-vs-now.mp4 -O in/old.mp4
-          ls -la in/old.mp4
-      - name: b. Render the new audio only (Remotion, same composition)
-        run: |
-          PROPS=$SRC python3 aa/stems.py
-          # every video element is muted and no slot carries sound, so the picture layers are dropped for the AUDIO render
-          # (identical audio, far faster: Remotion otherwise evaluates every image/video on all 48622 frames)
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('renders/adult-actresses-audio.json'));if(p.slots.some(s=>s.bite))throw 'slot with audio';p.slots=[];p.overlays=[];p.progress=[];fs.writeFileSync('out/audio_only.json',JSON.stringify(p))"
-          time npx remotion render src/aa/index.js AdultActresses out/new_audio.wav --codec=wav --props=out/audio_only.json --concurrency=$(nproc) --timeout=120000
+          echo "size $(stat -c %s in/old.mp4) bytes, duration $(ffprobe -v error -show_entries format=duration -of csv=p=0 in/old.mp4) s"
+      - name: b. Build the new audio (FFmpeg only, one filter_complex)
+        timeout-minutes: 20
+        run: time python3 scripts/build_audio.py --timeline out/audio_timeline.json --out out/new_audio.wav
       - name: c. Duration check (never stretch or trim)
+        timeout-minutes: 5
         run: |
           A=$(ffprobe -v error -show_entries format=duration -of csv=p=0 in/old.mp4)
           B=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/new_audio.wav)
           echo "old MP4 $A s, new audio $B s"
           python3 -c "import sys; a,b=float('$A'),float('$B'); sys.exit(0 if abs(a-b)<=0.1 else 'DURATION MISMATCH: old %.3f s vs new audio %.3f s' % (a,b))"
       - name: d. Mux in ONE pass (picture copied)
+        timeout-minutes: 10
         run: |
           # same peak limiter as the v1 final pass, so only the music differs
           ffmpeg -y -v error -i in/old.mp4 -i out/new_audio.wav -map 0:v:0 -map 1:a:0 -c:v copy \
-            -af alimiter=limit=0.84:attack=5:release=60:level=disabled -c:a aac -b:a 192k -ar 48000 -movflags +faststart out/adult-actresses-then-vs-now-v2.mp4
-          ls -la out/adult-actresses-then-vs-now-v2.mp4
+            -af alimiter=limit=0.84:attack=5:release=60:level=disabled -c:a aac -b:a 192k -ar 48000 -movflags +faststart $OUT
+          ls -la $OUT
       # SAVE THE VIDEO FIRST: QC can never throw it away
-      - name: e. Publish v2 MP4 (before QC)
+      - name: e. Publish v3 MP4 (before QC)
+        timeout-minutes: 15
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release view adult-actresses-v2 >/dev/null 2>&1 || gh release create adult-actresses-v2 --title adult-actresses-v2 --notes "Music swap (Content ID), run ${{ github.run_id }}. Picture copied from v1."
-          gh release upload adult-actresses-v2 out/adult-actresses-then-vs-now-v2.mp4 --clobber
+          gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --title $TAG --notes "Music swap v3 (Kevin MacLeod + Wistful Harp only), run ${{ github.run_id }}. Picture copied from v1."
+          gh release upload $TAG $OUT --clobber
       - name: f. QC (warnings only)
+        timeout-minutes: 10
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set +e
-          # music-only render of the NEW music (no voice/sfx/picture) for the bed-level QC; v1 bed levels are in aa/qc_swap_old_beds.json
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('out/audio_only.json'));p.voice=[];p.sfx=[];fs.writeFileSync('out/new_m.json',JSON.stringify(p))"
-          npx remotion render src/aa/index.js AdultActresses out/new_music.wav --codec=wav --props=out/new_m.json --concurrency=$(nproc) --timeout=120000
-          python3 aa/qc_swap.py in/old.mp4 out/adult-actresses-then-vs-now-v2.mp4 out/new_music.wav out/new_audio.wav > qc_report.txt 2>&1; echo "qc exit $?" >> qc_report.txt
+          python3 scripts/build_audio.py --timeline out/audio_timeline.json --out out/new_music.wav --only music
+          python3 scripts/build_audio.py --timeline out/audio_timeline.json --out out/new_vo.wav --only voice --codec pcm_s16le
+          python3 aa/qc_swap.py in/old.mp4 $OUT out/new_music.wav out/new_audio.wav out/new_vo.wav > qc_report.txt 2>&1; echo "qc exit $?" >> qc_report.txt
           cat qc_report.txt
-          gh release upload adult-actresses-v2 qc_report.txt out/snippets/*.mp3 --clobber
+          gh release upload $TAG qc_report.txt out/snippets/*.mp3 --clobber
           grep -E "WARN" qc_report.txt | while read -r l; do echo "::warning::$l"; done
           exit 0
