@@ -3,7 +3,7 @@
                                   [--start S --dur D]      (slice for local listening tests)
 Same maths as src/aa/AA.jsx: music gain = min(1, keyVol(keys, t)) * min(fadeIn, fadeOut) (sine fades on loop splices);
 voice and sfx exactly as aa/stems.py placed them for v2 (sfx: trim, volume, asetrate*rate, fades). Sum with amix normalize=0 per 60 s block, then the blocks (same sum, far less silence to mix).
-Each non-looped voice/sfx FILE is decoded once and asplit; looped sfx and music segments get their own input (music seeks to 'from').
+Every sound gets its own ffmpeg input (an asplit of one shared decode stalled ffmpeg on some slices); music inputs seek to 'from'.
 Music never loops here: a segment that would run past the end of its file is an error (music.py splices long eras instead)."""
 import argparse, json, os, subprocess, sys, tempfile
 ap = argparse.ArgumentParser()
@@ -58,7 +58,7 @@ for i, e in enumerate(items):
             if e["o"] > 0: f += [f"atrim=start={e['o']:.4f}", "asetpts=PTS-STARTPTS"]
             chain = ",".join(f)
         if e["loop"]: src = f"[{add_input(e['path'], loop=True)}:a]"
-        else: shared.setdefault(e["path"], []).append(f"s{i}"); src = f"[s{i}]"
+        else: src = f"[{add_input(e['path'])}:a]"   # one input per sound (asplit of a shared decode can stall ffmpeg)
         chain += ",aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
     b = int(e["at"] // BUCKET)                 # pad only inside its 60 s block (padding every sound from 0:00 costs sounds x length)
     chains.append(f"{src}{chain},adelay={int(round((e['at'] - b * BUCKET) * 1000))}:all=1[a{i}]"); labels.append((b, f"a{i}"))
