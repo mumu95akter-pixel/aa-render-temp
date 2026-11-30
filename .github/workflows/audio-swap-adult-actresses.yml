@@ -33,10 +33,10 @@ jobs:
       - name: b. Render the new audio only (Remotion, same composition)
         run: |
           PROPS=$SRC python3 aa/stems.py
-          npx remotion render src/aa/index.js AdultActresses out/new_audio.wav --codec=wav --props=renders/adult-actresses-audio.json --concurrency=$(nproc) --timeout=120000
-          # music-only render of the NEW music (no voice/sfx) for the bed-level QC; old bed levels were measured locally (aa/qc_swap.py OLD_BEDS)
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync(process.env.SRC));p.voice=[];p.sfx=[];fs.writeFileSync('out/new_m.json',JSON.stringify(p))"
-          npx remotion render src/aa/index.js AdultActresses out/new_music.wav --codec=wav --props=out/new_m.json --concurrency=$(nproc) --timeout=120000
+          # every video element is muted and no slot carries sound, so the picture layers are dropped for the AUDIO render
+          # (identical audio, far faster: Remotion otherwise evaluates every image/video on all 48622 frames)
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('renders/adult-actresses-audio.json'));if(p.slots.some(s=>s.bite))throw 'slot with audio';p.slots=[];p.overlays=[];p.progress=[];fs.writeFileSync('out/audio_only.json',JSON.stringify(p))"
+          time npx remotion render src/aa/index.js AdultActresses out/new_audio.wav --codec=wav --props=out/audio_only.json --concurrency=$(nproc) --timeout=120000
       - name: c. Duration check (never stretch or trim)
         run: |
           A=$(ffprobe -v error -show_entries format=duration -of csv=p=0 in/old.mp4)
@@ -59,6 +59,9 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set +e
+          # music-only render of the NEW music (no voice/sfx/picture) for the bed-level QC; v1 bed levels are in aa/qc_swap_old_beds.json
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('out/audio_only.json'));p.voice=[];p.sfx=[];fs.writeFileSync('out/new_m.json',JSON.stringify(p))"
+          npx remotion render src/aa/index.js AdultActresses out/new_music.wav --codec=wav --props=out/new_m.json --concurrency=$(nproc) --timeout=120000
           python3 aa/qc_swap.py in/old.mp4 out/adult-actresses-then-vs-now-v2.mp4 out/new_music.wav out/new_audio.wav > qc_report.txt 2>&1; echo "qc exit $?" >> qc_report.txt
           cat qc_report.txt
           gh release upload adult-actresses-v2 qc_report.txt out/snippets/*.mp3 --clobber
